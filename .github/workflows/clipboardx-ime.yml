@@ -99,7 +99,8 @@ jobs:
       - name: Build release APK (arm64-v8a)
         run: |
           ./gradlew :app:assembleRelease -I scripts/phone-release-abi.gradle -PcyimeReleaseAbi=arm64-v8a \
-            -PversionCode=${{ steps.ver.outputs.vc }} -PversionName=${{ steps.ver.outputs.vn }} --no-daemon
+            -PversionCode=${{ steps.ver.outputs.vc }} -PversionName=${{ steps.ver.outputs.vn }} \
+            -Pcyime.allowMissingTranslateLib=true --no-daemon
           ls -la app/build/outputs/apk/release/
 
       - name: Sign with the shared ClipboardX key
