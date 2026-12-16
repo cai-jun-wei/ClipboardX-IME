@@ -131,6 +131,7 @@ fun ClipboardSyncSettingsContent(
                 .settingsVerticalScroll(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            com.kingzcheung.xime.clipboardx.ClipboardXStatusPanel() // ClipboardX-IME fork
             WindowsDevicesPanel()
             ClipboardRelayPanel(onOpenWebDav = onOpenWebDav)
             androidx.compose.material3.TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起手动连接与其他服务" else "备用：手动连接与其他服务") }

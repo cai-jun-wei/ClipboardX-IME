@@ -1497,6 +1497,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         rimeEngine.onSchemaSwitched = schemaSwitchPrefetch
         // 折叠屏：折痕位置和半折姿态（分体两半居中在折痕两边、半折时键盘铺满下半屏）。
         KeyboardFoldWatcher.start(this, serviceScope)
+        com.kingzcheung.xime.clipboardx.ClipboardXBridge.start(this) // ClipboardX-IME fork
         // 记录与打字速度有关的本机状态（用户词库体积、可选模型、内存余量），只记数量不记内容。
         serviceScope.launch(Dispatchers.IO) {
             delay(5_000)
@@ -5703,6 +5704,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 每次弹出只做两次资源读取对比，取色未变时零成本。
         KeyboardThemes.refreshDynamicSchemes(this)
         clipboardSyncBridge?.setKeyboardVisible(true)
+        com.kingzcheung.xime.clipboardx.ClipboardXBridge.onKeyboardShown() // ClipboardX-IME fork
         // 短信弹窗里点「复制」时键盘被盖住，回来时输入框没变、不走 onStartInput，键盘重新显示时补读那一条。
         if (::clipboardManager.isInitialized) runCatching { clipboardManager.readMissedCopy() }
         if (::clipboardManager.isInitialized) clipboardManager.images.setKeyboardVisible(true)
@@ -6351,6 +6353,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         if (rimeEngine.onSchemaSwitched === schemaSwitchPrefetch) rimeEngine.onSchemaSwitched = null
         KeyboardFoldWatcher.stop()
+        com.kingzcheung.xime.clipboardx.ClipboardXBridge.stop() // ClipboardX-IME fork
         KeyboardPanelLaunch.previewVisible = false
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = false
         if (com.kingzcheung.xime.ui.keyboard.HandwritingGlassRegion.reporter === handwritingGlassRegionReporter)

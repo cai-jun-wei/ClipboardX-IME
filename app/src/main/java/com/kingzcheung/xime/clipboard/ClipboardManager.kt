@@ -907,14 +907,16 @@ class ClipboardManager private constructor(private val context: Context) {
         // Singleton — no cleanup needed.
     }
 
-    fun addItem(text: String, fromDevice: Boolean = false, sensitive: Boolean = false) {
+    fun addItem(text: String, fromDevice: Boolean = false, sensitive: Boolean = false,
+        /** ClipboardX-IME fork: a received record keeps the time it was copied on the other device. */
+        at: Long = System.currentTimeMillis()) {
         if (text.isBlank()) return
         scope.launch {
             clipboardPinsReady.await()
             if (!ClipboardCapacity.fitsRow(text)) return@launch
             // A password gets no search key: it is never searched.
             val key = if (sensitive) "" else searchKey(text)
-            val now = System.currentTimeMillis()
+            val now = if (fromDevice) at else System.currentTimeMillis()
             val added = if (fromDevice) {
                 // Received copies keep their own room and never push out or block this phone's own.
                 dao.addReceived(text, now, key, ClipboardCapacity.DEVICE_COUNT, ClipboardCapacity.DEVICE_BYTES)

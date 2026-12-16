@@ -14,7 +14,9 @@ class ClipboardGroupsTest {
     private fun text(id: Long, value: String) = ClipboardCard.Text(ClipboardItem(id, value))
 
     @Test fun groupsComeAfterTheBuiltInCategoriesAndHiddenOnesLeave() {
-        assertEquals(ClipboardFilter.entries.map { it.name } + listOf("group:g1", "group:g2"), clipboardTabs(state).map { it.key })
+        // ClipboardX-IME fork: the ClipboardX tab stays hidden while the ClipboardX app is not connected.
+        assertEquals(ClipboardFilter.entries.filterNot { it == ClipboardFilter.CLIPBOARDX }.map { it.name } +
+            listOf("group:g1", "group:g2"), clipboardTabs(state).map { it.key })
         val hidden = state.withHidden(ClipboardFilter.EMAIL, true).withHidden(ClipboardFilter.ALL, true)
         val keys = clipboardTabs(hidden).map { it.key }
         assertFalse("EMAIL" in keys)

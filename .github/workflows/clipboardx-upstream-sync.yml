@@ -1,0 +1,80 @@
+name: Sync upstream CyIME
+
+# Weekly: merge Cyletix/CyIME main into this fork.
+#  - Clean merge  -> pushed to main, then the ClipboardX-IME build is started.
+#  - Conflict     -> nothing is pushed; an issue lists the conflicting files.
+#  - Push refused -> (GITHUB_TOKEN may not change workflow files) an issue explains; add a
+#                    fine-grained token with Contents + Workflows write as secret UPSTREAM_SYNC_TOKEN
+#                    to let this job push such merges too.
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'   # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Merge upstream main
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/Cyletix/CyIME.git
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date with upstream."; echo "result=uptodate" >> $GITHUB_OUTPUT; exit 0
+          fi
+          UP=$(git rev-parse --short upstream/main)
+          echo "upstream=$UP" >> $GITHUB_OUTPUT
+          if git merge --no-edit -m "Merge upstream CyIME ($UP)" upstream/main; then
+            echo "result=merged" >> $GITHUB_OUTPUT
+          else
+            git diff --name-only --diff-filter=U > conflicts.txt
+            git merge --abort
+            echo "result=conflict" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Push merge
+        id: push
+        if: steps.merge.outputs.result == 'merged'
+        run: |
+          if git push origin HEAD:main; then echo "pushed=true" >> $GITHUB_OUTPUT
+          else echo "pushed=false" >> $GITHUB_OUTPUT; fi
+
+      - name: Start the ClipboardX-IME build
+        if: steps.push.outputs.pushed == 'true'
+        run: gh workflow run clipboardx-ime.yml --ref main -R "$GITHUB_REPOSITORY"
+
+      - name: Open an issue on conflict
+        if: steps.merge.outputs.result == 'conflict'
+        run: |
+          {
+            echo "The weekly merge of upstream CyIME (\`${{ steps.merge.outputs.upstream }}\`) into \`main\` has conflicts in:"
+            echo; sed 's/^/- `/; s/$/`/' conflicts.txt; echo
+            echo "Nothing was pushed. Merge \`upstream/main\` by hand (keep the ClipboardX-IME hooks marked \`ClipboardX-IME fork\`)."
+          } > body.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Upstream merge conflict (${{ steps.merge.outputs.upstream }})" --body-file body.md
+
+      - name: Open an issue when the push was refused
+        if: steps.push.outputs.pushed == 'false'
+        run: |
+          {
+            echo "Upstream CyIME (\`${{ steps.merge.outputs.upstream }}\`) merged cleanly, but the push to \`main\` was refused."
+            echo "This usually means upstream changed files under \`.github/workflows\`, which the default token may not modify."
+            echo "Merge \`upstream/main\` by hand, or add a token with Contents and Workflows write access as the secret \`UPSTREAM_SYNC_TOKEN\` and re-run this workflow."
+          } > body.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Upstream merge needs a manual push (${{ steps.merge.outputs.upstream }})" --body-file body.md

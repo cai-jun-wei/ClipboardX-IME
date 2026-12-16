@@ -1,0 +1,135 @@
+name: ClipboardX-IME build
+
+# Fork-only workflow (upstream CyIME workflows are disabled in this repository).
+# Builds the arm64-v8a release APK, signs it with the key shared with the ClipboardX app,
+# runs the ClipboardX bridge unit tests, and publishes a GitHub release for v* tags.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clipboardx-ime-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # The fork's own version; versionCode follows upstream's so weekly merges keep increasing it.
+  CX_VERSION: '0.1.0'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install NDK
+        run: |
+          sdkmanager "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Cache native deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/jni/onnxruntime
+            app/src/main/jniLibs/**/libonnxruntime.so
+          key: native-${{ runner.os }}-${{ hashFiles('app/build-logic/tasks-native.gradle.kts') }}
+          restore-keys: native-${{ runner.os }}-
+
+      - name: Download native deps (ONNX Runtime)
+        run: ./gradlew downloadOnnx --no-daemon
+
+      - name: Cache CMake build
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/.cxx
+            app/src/main/jni/boost
+            app/src/main/jni/boost-*.tar.xz
+          key: cmake-arm64-${{ runner.os }}-${{ hashFiles('app/src/main/jni/CMakeLists.txt') }}
+          restore-keys: cmake-arm64-${{ runner.os }}-
+
+      - name: Version
+        id: ver
+        run: |
+          UPSTREAM_VC=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts | head -1)
+          UPSTREAM_VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          VN="${CX_VERSION}-cyime${UPSTREAM_VN}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VN="${GITHUB_REF#refs/tags/v}-cyime${UPSTREAM_VN}"; fi
+          echo "vc=$UPSTREAM_VC" >> $GITHUB_OUTPUT
+          echo "vn=$VN" >> $GITHUB_OUTPUT
+          echo "versionCode=$UPSTREAM_VC versionName=$VN"
+
+      - name: ClipboardX bridge unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests 'com.kingzcheung.xime.clipboardx.*' --tests 'com.kingzcheung.xime.clipboard.ClipboardGroupsTest' --tests 'com.kingzcheung.xime.clipboard.ClipboardCategorySwipeTest' --tests 'com.kingzcheung.xime.clipboard.ClipboardBoardTest' --no-daemon
+
+      - name: Build release APK (arm64-v8a)
+        run: |
+          ./gradlew :app:assembleRelease -I scripts/phone-release-abi.gradle -PcyimeReleaseAbi=arm64-v8a \
+            -PversionCode=${{ steps.ver.outputs.vc }} -PversionName=${{ steps.ver.outputs.vn }} --no-daemon
+          ls -la app/build/outputs/apk/release/
+
+      - name: Sign with the shared ClipboardX key
+        env:
+          CX_SIGNING_KEY: ${{ secrets.CX_SIGNING_KEY }}
+          CX_KEY_STORE_PASSWORD: ${{ secrets.CX_KEY_STORE_PASSWORD }}
+          CX_ALIAS: ${{ secrets.CX_ALIAS }}
+          CX_KEY_PASSWORD: ${{ secrets.CX_KEY_PASSWORD }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/clipboardx-debug.jks" \
+            https://raw.githubusercontent.com/cai-jun-wei/ClipboardX/main/android/keystore/clipboardx-debug.jks
+          export OLD_KS="$RUNNER_TEMP/clipboardx-debug.jks"
+          mkdir -p dist
+          IN=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -1)
+          OUT="dist/ClipboardX-IME-${{ steps.ver.outputs.vn }}-arm64-v8a.apk"
+          bash .github/scripts/clipboardx-sign.sh "$IN" "$OUT"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipboardX-IME-${{ steps.ver.outputs.vn }}
+          path: dist/*
+          retention-days: 14
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ClipboardX 输入法 ${{ github.ref_name }}
+          body_path: docs/clipboardx/RELEASE_NOTES.md
+          files: dist/*
+          overwrite: true

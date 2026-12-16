@@ -1,7 +1,9 @@
 package com.kingzcheung.xime.clipboard
 
 enum class ClipboardFilter(val label: String) {
-    ALL("全部"), TEXT("文本"), LINK("链接"), UNGROUPED("未分类"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片")
+    ALL("全部"), TEXT("文本"), LINK("链接"), UNGROUPED("未分类"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片"),
+    /** ClipboardX-IME fork: records in the ClipboardX app's recent history (see clipboardx/ClipboardXBridge). */
+    CLIPBOARDX("ClipboardX")
 }
 
 /** 只在进程内记住普通剪贴板的位置。没有卡片内容、搜索词、选中项或解锁状态。 */
@@ -46,6 +48,7 @@ internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boo
         ClipboardFilter.EMAIL -> emailPattern.containsMatchIn(text)
         ClipboardFilter.ADDRESS -> addressPattern.containsMatchIn(text)
         ClipboardFilter.PHONE -> phonePattern.findAll(text).any { match -> match.value.count(Char::isDigit) in 10..15 }
+        ClipboardFilter.CLIPBOARDX -> text in com.kingzcheung.xime.clipboardx.ClipboardXBridge.texts
         else -> false
     }
 }

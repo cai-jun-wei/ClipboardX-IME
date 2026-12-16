@@ -89,7 +89,8 @@ sealed interface ClipboardTab {
 internal fun clipboardTabs(state: ClipboardGroupState): List<ClipboardTab> =
     listOf(ClipboardTab.Category(ClipboardFilter.ALL)) + state.sortableTabs().filterNot {
         it is ClipboardTab.Category && (it.filter in state.hidden ||
-            (it.filter == ClipboardFilter.UNGROUPED && state.groups.isEmpty()))
+            (it.filter == ClipboardFilter.UNGROUPED && state.groups.isEmpty()) ||
+            (it.filter == ClipboardFilter.CLIPBOARDX && !com.kingzcheung.xime.clipboardx.ClipboardXBridge.available))
     }
 
 internal fun clipboardMatches(card: ClipboardCard, tab: ClipboardTab, state: ClipboardGroupState): Boolean = when (tab) {

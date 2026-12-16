@@ -46,7 +46,8 @@ object InstallIntegrity {
     /** 第一次调用要读包信息，放后台线程；之后直接返回缓存。 */
     fun check(context: Context): Result {
         cached?.let { return it }
-        val result = if (BuildConfig.DEBUG) Result.SKIPPED else readSigners(context).let { signers ->
+        // ClipboardX-IME fork (own package and signing key): the check guards CyIME's own identity only.
+        val result = if (BuildConfig.DEBUG || context.packageName != "com.cyletix.cyime") Result.SKIPPED else readSigners(context).let { signers ->
             if (signers == null) Result.UNKNOWN else classify(signers.first, signers.second)
         }
         cached = result

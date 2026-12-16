@@ -1,3 +1,13 @@
+> **ClipboardX 输入法（ClipboardX-IME）** 是 [CyIME](https://github.com/Cyletix/CyIME) 的分支（fork），由 [cai-jun-wei](https://github.com/cai-jun-wei) 维护，在 CyIME 之上加入与 [ClipboardX](https://github.com/cai-jun-wei/ClipboardX) 应用的剪贴板同步桥接。
+> 本分支沿用 GPL-3.0 许可证，保留 CyIME、Xime 及所有上游作者的署名；CyIME 本身的功能与文档见下文原 README。
+>
+> - **独立安装**：包名 `com.cai.clipboardx.ime`，可与原版 CyIME 同时安装。
+> - **ClipboardX 桥接**：设为默认输入法后，复制的文字会交给 ClipboardX 应用，由它端到端加密同步到其他设备（Android 10+ 后台也能读取剪贴板）；其他设备同步来的内容显示在剪贴板面板的「ClipboardX」分类。输入法本身不为此联网，只通过签名级权限保护的 Android IPC 与 ClipboardX 通信，因此两者须使用同一签名（两边 GitHub Releases 的正式版即是）。
+> - **改动范围**：新代码在 `app/src/main/java/com/kingzcheung/xime/clipboardx/`，对上游文件只加少量标注 `ClipboardX-IME fork` 的挂钩，便于每周自动合并上游（`.github/workflows/clipboardx-upstream-sync.yml`）。
+> - **下载**：[Releases](https://github.com/cai-jun-wei/ClipboardX-IME/releases)（arm64-v8a）。
+
+---
+
 <h1 align="center">CyIME</h1>
 
 <p align="center">

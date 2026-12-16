@@ -61,7 +61,9 @@ object AppUpdater {
      * 老人版是单独打的包，换成公开包会丢掉老人版的界面，不给更新入口。
      * 从 F-Droid 装的也不给：更新走商店（[storeManaged]）。
      */
-    val supported: Boolean get() = !BuildConfig.ELDER && !storeManaged
+    val supported: Boolean get() = !BuildConfig.ELDER && !storeManaged &&
+        // ClipboardX-IME fork: CyIME releases are a different app (com.cyletix.cyime), never offer them as an update.
+        BuildConfig.APPLICATION_ID == "com.cyletix.cyime"
 
     /** 由 F-Droid 一类商店安装，见 [AppUpdateCatalog.isStoreInstaller]；进程启动时由 [init] 读一次。 */
     @Volatile

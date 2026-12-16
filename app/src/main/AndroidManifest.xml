@@ -26,6 +26,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 应用内更新：把从 GitHub 下载的新版安装包交给系统安装程序（每次由用户确认）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- ClipboardX-IME fork: the ClipboardX app's bridge (signature permission: same signing key only). -->
+    <uses-permission android:name="com.clipboardx.permission.IME_BRIDGE" />
+    <queries>
+        <package android:name="com.clipboardx.sync" />
+        <provider android:authorities="com.clipboardx.sync.imebridge" />
+    </queries>
     
     <queries>
         <intent>
@@ -404,7 +410,7 @@
         <service
             android:name="com.kingzcheung.xime.service.XimeInputMethodService"
             android:exported="true"
-            android:label="CyIME"
+            android:label="ClipboardX 输入法"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

@@ -65,7 +65,9 @@ class ClipboardCategorySwipeTest {
         assertEquals(ClipboardFilter.TEXT, ClipboardFilter.LINK.afterSwipe(-1))
         assertEquals(ClipboardFilter.IMAGE, ClipboardFilter.EMAIL.afterSwipe(1))
         assertEquals(ClipboardFilter.EMAIL, ClipboardFilter.IMAGE.afterSwipe(-1))
-        assertEquals(ClipboardFilter.IMAGE, ClipboardFilter.IMAGE.afterSwipe(1))
-        assertEquals(ClipboardFilter.IMAGE, ClipboardFilter.entries.last())
+        // ClipboardX-IME fork: the ClipboardX category follows 图片.
+        assertEquals(ClipboardFilter.CLIPBOARDX, ClipboardFilter.IMAGE.afterSwipe(1))
+        assertEquals(ClipboardFilter.CLIPBOARDX, ClipboardFilter.CLIPBOARDX.afterSwipe(1))
+        assertEquals(ClipboardFilter.CLIPBOARDX, ClipboardFilter.entries.last())
     }
 }
