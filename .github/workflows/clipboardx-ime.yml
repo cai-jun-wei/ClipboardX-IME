@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # The fork's own version; versionCode follows upstream's so weekly merges keep increasing it.
-  CX_VERSION: '0.2.1'
+  CX_VERSION: '0.2.2'
 
 jobs:
   build:

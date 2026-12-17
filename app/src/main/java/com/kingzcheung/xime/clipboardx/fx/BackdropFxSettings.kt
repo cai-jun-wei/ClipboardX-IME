@@ -1,6 +1,18 @@
 package com.kingzcheung.xime.clipboardx.fx
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.kingzcheung.xime.ui.theme.LocalKeyboardPalette
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,22 +66,18 @@ internal fun BackdropFxSettings() {
             SettingsRowDivider()
             Column(Modifier.padding(16.dp)) {
                 Text("颜色", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(8.dp))
+                BackdropFxPaletteChips(config.palette) { save(config.copy(palette = it)) }
                 Spacer(Modifier.height(4.dp))
-                Column(Modifier.selectableGroup()) {
-                    BackdropFxPalette.entries.forEach { palette ->
-                        TierRow(palette.title, when (palette) {
-                            BackdropFxPalette.VIVID -> "红、黄、绿、蓝四色轮换。"
-                            BackdropFxPalette.THEME -> "取主题强调色和相邻色；黑白主题仍用四色。"
-                        }, config.palette == palette) { save(config.copy(palette = palette)) }
-                    }
-                }
+                Text(config.palette.subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .toggleable(value = config.onCaps, role = Role.Switch) { save(config.copy(onCaps = it)) },
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("键帽上也显示", style = MaterialTheme.typography.bodyLarge)
-                        Text("关掉后只在键缝和键盘底色上显示，更省电。",
+                        Text("在键帽上叠一层淡淡的光，像光透过磨砂按键；关掉后只在键缝和键盘底色上显示，更省电。",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = config.onCaps, onCheckedChange = null)
@@ -103,6 +111,34 @@ private fun BackdropFxPreview() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** One round gradient swatch per palette, with its name under it; the chosen one gets a ring. */
+@Composable
+private fun BackdropFxPaletteChips(selected: BackdropFxPalette, onSelect: (BackdropFxPalette) -> Unit) {
+    val accent = (LocalKeyboardPalette.current?.accent ?: MaterialTheme.colorScheme.primary).toArgb()
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BackdropFxPalette.entries.forEach { palette ->
+            val colors = BackdropFxPalettes.resolve(palette, accent)
+            val brush = remember(palette, accent) {
+                Brush.linearGradient(colors.map { Color(it) }, start = Offset.Zero, end = Offset.Infinite)
+            }
+            val isSelected = palette == selected
+            Column(Modifier.width(56.dp)
+                .selectable(isSelected, role = Role.RadioButton) { onSelect(palette) },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(44.dp)
+                    .border(if (isSelected) 2.dp else 0.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                    .padding(4.dp).clip(CircleShape).background(brush))
+                Spacer(Modifier.height(4.dp))
+                Text(palette.title, style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1)
             }
         }
     }

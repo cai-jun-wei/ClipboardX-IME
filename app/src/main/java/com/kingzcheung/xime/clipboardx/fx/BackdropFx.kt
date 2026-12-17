@@ -83,7 +83,7 @@ internal class BackdropFxField {
     val engine = BackdropFxEngine()
     val renderer = BackdropFxRenderer()
     var config by mutableStateOf(BackdropFxConfig())
-    var palette: IntArray = BackdropFxPalettes.VIVID
+    var palette: IntArray = BackdropFxPalettes.AURORA
     /** System animations off or battery saver on: no effects. */
     var motionAllowed = true
 
@@ -126,8 +126,11 @@ internal class BackdropFxField {
     }
 
     private companion object {
-        /** Keycaps get a lighter wash than the gaps so the labels on top stay easy to read. */
-        const val CAP_ALPHA = 0.5f
+        /**
+         * Keycaps get a light wash, like light through frosted keys; the full colour shows in the gaps.
+         * 0.36 (was 0.5 in 0.2.0) keeps the keys and labels clean.
+         */
+        const val CAP_ALPHA = 0.36f
     }
 }
 
