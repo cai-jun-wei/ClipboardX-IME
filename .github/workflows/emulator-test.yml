@@ -1,0 +1,57 @@
+name: Emulator smoke test (ClipboardX + ClipboardX-IME)
+
+# Manual only. Installs the released ClipboardX and ClipboardX-IME APKs on an emulator,
+# exercises the bridge and uploads screenshots, UI dumps and logcat as an artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      clipboardx_tag: { description: 'ClipboardX release tag', default: 'v0.4.11' }
+      ime_tag: { description: 'ClipboardX-IME release tag', default: 'v0.1.0' }
+      api_level: { description: 'Emulator API level', default: '33' }
+      runner: { description: 'x86 (KVM + ARM translation) or arm (ubuntu-24.04-arm)', default: 'x86' }
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ${{ inputs.runner == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: .github }
+
+      - name: Download release APKs
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p apks
+          gh release download "${{ inputs.clipboardx_tag }}" -R cai-jun-wei/ClipboardX -p clipboardx-android.apk -D apks
+          gh release download "${{ inputs.ime_tag }}" -R cai-jun-wei/ClipboardX-IME -p 'ClipboardX-IME-*-arm64-v8a.apk' -D apks
+          ls -la apks
+
+      - name: Enable KVM
+        if: inputs.runner != 'arm'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api_level }}
+          target: google_apis
+          arch: ${{ inputs.runner == 'arm' && 'arm64-v8a' || 'x86_64' }}
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash .github/scripts/emulator-test.sh
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-evidence
+          path: out/
