@@ -17,7 +17,7 @@ permissions:
 jobs:
   emulator:
     runs-on: ${{ inputs.runner == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: .github }
@@ -45,7 +45,8 @@ jobs:
           arch: ${{ inputs.runner == 'arm' && 'arm64-v8a' || 'x86_64' }}
           ram-size: 4096M
           disk-size: 6000M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot ${{ inputs.runner == 'arm' && '-accel off' || '' }}
+          emulator-boot-timeout: 1500
           disable-animations: true
           script: bash .github/scripts/emulator-test.sh
 

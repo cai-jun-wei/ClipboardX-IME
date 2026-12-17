@@ -42,7 +42,8 @@ adb shell "setprop persist.sys.locale zh-Hans-CN; setprop ctl.restart zygote"; s
 log "locale: $(adb shell getprop persist.sys.locale | tr -d '\r')"
 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0
 adb shell input keyevent 82; adb shell svc power stayon true
-adb shell wm size 1080x2340; adb shell wm density 420
+SIZE=$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+'); W=${SIZE%x*}; H=${SIZE#*x}; log "screen ${W}x${H}"
+swipe_up() { adb shell input swipe $((W/2)) $((H*8/10)) $((W/2)) $((H*3/10)) 400; }
 adb logcat -c; adb logcat -v threadtime > $OUT/logcat-full.txt 2>&1 &
 LOGCAT_PID=$!
 
@@ -70,6 +71,7 @@ adb shell pidof $APP >/dev/null && log "STEP2: ClipboardX running" || log "STEP2
 log "== STEP 3 keyboard"
 open_field() { # $1 name
   adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact >/dev/null 2>&1; sleep 8
+  tap_text "$1-dlg" "取消" "Cancel" "以后再说" "Skip" && sleep 3   # "add an account" dialog
   tap_text "$1" "名字" "姓名" "First name" "Name" || { sleep 5; tap_text "$1-retry" "名字" "姓名" "First name" "Name"; }
 }
 open_field field3
@@ -109,7 +111,7 @@ tap_text sync "多端同步" "Sync" && sleep 3
 shot 04c-sync
 for i in 1 2 3 4 5 6 7 8; do
   if ui_has sync$i "输入法桥接" "Keyboard bridge"; then break; fi
-  adb shell input swipe 540 1800 540 700 400; sleep 1
+  swipe_up; sleep 1
 done
 shot 04-sync-ime-status; dump 04-sync-ime-status
 python3 - "$OUT/04-sync-ime-status.xml" <<'PY2' | tee -a $OUT/summary.txt
@@ -172,5 +174,7 @@ APP_PID=$(adb shell pidof $APP | tr -d '\r'); IME_PID=$(adb shell pidof $IME_PKG
 log "pids app=$APP_PID ime=$IME_PID"
 grep -aE "FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal" $OUT/logcat-full.txt | tee -a $OUT/summary.txt || log "no FATAL/UnsatisfiedLinkError/Fatal signal in logcat"
 adb shell dumpsys input_method > $OUT/dumpsys-input-method.txt
+mkdir -p $OUT/tombstones; for t in $(adb shell ls /data/tombstones/ 2>/dev/null | tr -d '\r' | grep tombstone | head -3); do adb pull /data/tombstones/$t $OUT/tombstones/ >/dev/null 2>&1; done
+log "tombstones: $(ls $OUT/tombstones | tr '\n' ' ')"
 log "done"
 exit 0
