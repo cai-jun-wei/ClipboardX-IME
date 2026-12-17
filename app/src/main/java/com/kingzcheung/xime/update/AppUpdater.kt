@@ -11,6 +11,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kingzcheung.xime.BuildConfig
+import com.kingzcheung.xime.clipboardx.update.ForkRateLimitedException
+import com.kingzcheung.xime.clipboardx.update.ForkUpdate
 import com.kingzcheung.xime.model.DownloadMirrors
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CancellationException
@@ -62,8 +64,20 @@ object AppUpdater {
      * 从 F-Droid 装的也不给：更新走商店（[storeManaged]）。
      */
     val supported: Boolean get() = !BuildConfig.ELDER && !storeManaged &&
-        // ClipboardX-IME fork: CyIME releases are a different app (com.cyletix.cyime), never offer them as an update.
-        BuildConfig.APPLICATION_ID == "com.cyletix.cyime"
+        // ClipboardX-IME fork: stock CyIME checks CyIME releases; the fork checks only its own releases (ForkUpdate).
+        ForkUpdate.updaterAllowed(BuildConfig.APPLICATION_ID)
+
+    /**
+     * ClipboardX-IME fork: the installed versionName as the package manager reports it (CI sets it per build,
+     * e.g. 0.2.1-cyime1.16.11), which BuildConfig may not carry.
+     */
+    @Volatile
+    var currentVersionName: String = BuildConfig.VERSION_NAME
+        private set
+
+    /** ClipboardX-IME fork: version that update comparisons use (the fork semver in the fork). */
+    private val comparableVersion: String
+        get() = if (ForkUpdate.active) ForkUpdate.installedForkVersion(currentVersionName) else BuildConfig.VERSION_NAME
 
     /** 由 F-Droid 一类商店安装，见 [AppUpdateCatalog.isStoreInstaller]；进程启动时由 [init] 读一次。 */
     @Volatile
@@ -72,6 +86,9 @@ object AppUpdater {
 
     fun init(context: Context) {
         storeManaged = AppUpdateCatalog.isStoreInstaller(installerOf(context))
+        // ClipboardX-IME fork
+        currentVersionName = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull() ?: BuildConfig.VERSION_NAME
         _skipped.value = prefs(context).getString(KEY_SKIPPED, null)
     }
 
@@ -146,7 +163,8 @@ object AppUpdater {
                 val latest = fetchLatest(DownloadMirrors.prefersDomestic(app))
                 prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                 _state.value = when {
-                    latest != null && AppUpdateCatalog.isNewer(latest.version, BuildConfig.VERSION_NAME) -> AppUpdateState.Available(latest)
+                    latest != null && (if (ForkUpdate.active) ForkUpdate.isNewer(latest.version, comparableVersion) // ClipboardX-IME fork
+                        else AppUpdateCatalog.isNewer(latest.version, BuildConfig.VERSION_NAME)) -> AppUpdateState.Available(latest)
                     else -> AppUpdateState.UpToDate(latest?.version)
                 }
             } catch (e: CancellationException) {
@@ -161,6 +179,7 @@ object AppUpdater {
 
     /** 国内先查魔搭，海外先查 GitHub；一边连不上、被限流或没有内容就换另一边。两边都失败才算失败。 */
     private fun fetchLatest(domestic: Boolean): AppRelease? {
+        if (ForkUpdate.active) return fetchFork() // ClipboardX-IME fork: only the fork's GitHub Releases, no CyIME/ModelScope
         var firstError: Exception? = null
         for (fromModelScope in if (domestic) listOf(true, false) else listOf(false, true)) {
             try {
@@ -190,6 +209,24 @@ object AppUpdater {
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             return AppUpdateCatalog.latest(response.body.string(), BuildConfig.BUNDLED_MODELS, Build.SUPPORTED_ABIS.toList(),
                 current = BuildConfig.VERSION_NAME)
+        }
+    }
+
+    /** ClipboardX-IME fork: GET the fork's latest release; null when it has no release yet (404). */
+    private fun fetchFork(): AppRelease? {
+        val request = Request.Builder().url(ForkUpdate.LATEST_API)
+            .header("User-Agent", "ClipboardX-IME/$currentVersionName")
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 429 || (response.code == 403 && response.header("x-ratelimit-remaining") == "0") ||
+                (response.code == 403 && response.header("retry-after") != null)) {
+                throw ForkRateLimitedException(response.header("x-ratelimit-reset")?.toLongOrNull())
+            }
+            if (response.code == 404) return null
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            return ForkUpdate.parseLatest(response.body.string(), Build.SUPPORTED_ABIS.toList())
         }
     }
 
@@ -323,9 +360,15 @@ object AppUpdater {
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
             ?: return "下载的安装包打不开，请重新下载"
-        if (archive.packageName != context.packageName) return "下载的文件不是 CyIME 安装包"
+        if (archive.packageName != context.packageName) return "下载的文件不是 ${ForkUpdate.label} 安装包"
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        if (archive.longVersionCode <= installed.longVersionCode) return "下载的安装包不比现在装的新，不用更新"
+        if (ForkUpdate.active) {
+            // ClipboardX-IME fork: versionCode follows upstream, so a fork-only release may keep it; newer = newer fork semver.
+            if (archive.longVersionCode < installed.longVersionCode) return "下载的安装包版本号比现在装的低，不能覆盖安装"
+            if (!ForkUpdate.isNewer(ForkUpdate.installedForkVersion(archive.versionName), comparableVersion)) {
+                return "下载的安装包不比现在装的新，不用更新"
+            }
+        } else if (archive.longVersionCode <= installed.longVersionCode) return "下载的安装包不比现在装的新，不用更新"
         val newSigners = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
         val oldSigners = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
         // 个别系统读不出安装包的签名时交给系统安装程序把关。
@@ -362,6 +405,11 @@ object AppUpdater {
     /** 装上新版后，下载目录里不比现在新的安装包都删掉。 */
     private fun cleanupInstalled(context: Context) {
         updatesDir(context).listFiles()?.forEach { file ->
+            if (ForkUpdate.active) { // ClipboardX-IME fork
+                val version = ForkUpdate.versionOfApk(file.name)
+                if (version == null || ForkUpdate.compare(version, comparableVersion) <= 0) file.delete()
+                return@forEach
+            }
             val version = AppUpdateCatalog.versionOfApk(file.name)
             if (version == null || AppUpdateCatalog.compareVersions(version, BuildConfig.VERSION_NAME) <= 0) file.delete()
         }
@@ -370,6 +418,12 @@ object AppUpdater {
     private fun failureText(error: Throwable): String {
         val chain = generateSequence(error) { it.cause }.take(8).toList()
         val text = chain.mapNotNull { it.message }.joinToString(" ")
+        // ClipboardX-IME fork: only GitHub is used.
+        chain.firstNotNullOfOrNull { it as? ForkRateLimitedException }?.let { return ForkUpdate.rateLimitText(it.resetEpochSeconds) }
+        if (ForkUpdate.active && chain.any { it is java.net.UnknownHostException || it is java.net.ConnectException ||
+                it is java.net.SocketTimeoutException || it is javax.net.ssl.SSLException }) {
+            return "连不上 GitHub，请检查网络后重试，或在「关于」里打开发布页用浏览器下载"
+        }
         return when {
             chain.any { it is java.net.UnknownHostException || it is java.net.ConnectException ||
                 it is java.net.SocketTimeoutException || it is javax.net.ssl.SSLException } ->

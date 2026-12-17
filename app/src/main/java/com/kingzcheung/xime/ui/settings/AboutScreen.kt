@@ -246,7 +246,8 @@ fun AboutContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 // 国内打开魔搭上的同一份安装包，海外打开 GitHub 发布页。
-                                .clickable { uriHandler.openUri(AppUpdateCatalog.releasesPage(DownloadMirrors.prefersDomestic(context))) },
+                                .clickable { uriHandler.openUri(if (com.kingzcheung.xime.clipboardx.update.ForkUpdate.active) com.kingzcheung.xime.clipboardx.update.ForkUpdate.RELEASES_PAGE // ClipboardX-IME fork
+                                    else AppUpdateCatalog.releasesPage(DownloadMirrors.prefersDomestic(context))) },
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {

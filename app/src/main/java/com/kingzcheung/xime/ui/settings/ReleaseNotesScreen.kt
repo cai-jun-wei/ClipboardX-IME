@@ -71,7 +71,8 @@ fun ReleaseNotesContent(onBack: () -> Unit) {
     val notes by produceState<List<ReleaseNote>?>(null) {
         value = withContext(Dispatchers.IO) { ReleaseNotes.load(context) }
     }
-    val releasesPage = AppUpdateCatalog.releasesPage(DownloadMirrors.prefersDomestic(context))
+    val releasesPage = if (com.kingzcheung.xime.clipboardx.update.ForkUpdate.active) com.kingzcheung.xime.clipboardx.update.ForkUpdate.RELEASES_PAGE // ClipboardX-IME fork
+        else AppUpdateCatalog.releasesPage(DownloadMirrors.prefersDomestic(context))
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -156,7 +157,7 @@ internal fun ReleaseNoteCard(note: ReleaseNote, current: String, initiallyExpand
             ) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("CyIME ${note.version}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text("${com.kingzcheung.xime.clipboardx.update.ForkUpdate.label} ${note.version}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         val tag = when {
                             note.version == current -> "当前版本"
                             newer -> "比当前版本新"

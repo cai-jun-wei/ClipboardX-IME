@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.dp
-import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.update.AppRelease
 import com.kingzcheung.xime.update.AppReleaseAsset
 import com.kingzcheung.xime.update.AppUpdateCatalog
@@ -46,7 +45,9 @@ import com.kingzcheung.xime.update.ReleaseNoteMarkdown
 import com.kingzcheung.xime.update.ReleaseNotes
 
 /** 按要下的安装包说是哪种版本：用户可能改下了和现在装的不一样的那种。 */
-private fun editionName(asset: AppReleaseAsset): String = if (AppUpdateCatalog.isFullEdition(asset)) "完整版" else "轻量版"
+private fun editionName(asset: AppReleaseAsset): String =
+    if (com.kingzcheung.xime.clipboardx.update.ForkUpdate.active) "安装包" // ClipboardX-IME fork: one edition only
+    else if (AppUpdateCatalog.isFullEdition(asset)) "完整版" else "轻量版"
 
 /** 设置首页要提示的新版本：查到了、正在下或已下好但还没装。 */
 internal fun pendingUpdate(state: AppUpdateState): AppRelease? = when (state) {
@@ -57,7 +58,7 @@ internal fun pendingUpdate(state: AppUpdateState): AppRelease? = when (state) {
 }
 
 private fun updateSubtitle(state: AppUpdateState): String {
-    val current = BuildConfig.VERSION_NAME
+    val current = AppUpdater.currentVersionName // ClipboardX-IME fork: the installed versionName
     return when (state) {
         AppUpdateState.Idle -> "当前版本 $current，点击检查更新"
         AppUpdateState.Checking -> "正在检查…"
@@ -125,7 +126,7 @@ internal fun AppUpdateSection() {
                     is AppUpdateState.Available -> { prompt.notesFor = current.release }
                     is AppUpdateState.Downloading -> AppUpdater.cancelDownload()
                     is AppUpdateState.ReadyToInstall -> if (!AppUpdater.install(context, current.file)) {
-                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 CyIME 安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
+                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 ${com.kingzcheung.xime.clipboardx.update.ForkUpdate.label} 安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
                     }
                     is AppUpdateState.Failed -> current.release?.let { prompt.startDownload(context, uriHandler, it) } ?: AppUpdater.check(context)
                     else -> AppUpdater.check(context)
@@ -231,11 +232,11 @@ internal fun AppUpdatePromptDialogs(prompt: AppUpdatePrompt) {
 @Composable
 private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLater: () -> Unit, onSkip: () -> Unit) {
     val uriHandler = LocalUriHandler.current
-    val current = BuildConfig.VERSION_NAME
+    val current = AppUpdater.currentVersionName // ClipboardX-IME fork
     val notes = release.notes
     AlertDialog(
         onDismissRequest = onLater,
-        title = { Text("CyIME ${release.version} 可以更新") },
+        title = { Text("${com.kingzcheung.xime.clipboardx.update.ForkUpdate.label} ${release.version} 可以更新") },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
@@ -285,12 +286,12 @@ internal fun AppUpdateHomeNotice(state: AppUpdateState, release: AppRelease, onS
             if (state.total > 0) "下载进度 ${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%，点击前往「关于」查看"
             else "正在下载，点击前往「关于」查看"
         is AppUpdateState.ReadyToInstall -> "下载完成，点击前往「关于」安装"
-        else -> if (summary.isNotEmpty()) "新内容：$summary" else "当前版本 ${BuildConfig.VERSION_NAME}，点击查看更新内容"
+        else -> if (summary.isNotEmpty()) "新内容：$summary" else "当前版本 ${AppUpdater.currentVersionName}，点击查看更新内容"
     }
     SettingsSection(title = "版本更新") {
         SettingsItem(
             icon = Icons.TwoTone.SystemUpdate,
-            title = "CyIME ${release.version} 可以更新",
+            title = "${com.kingzcheung.xime.clipboardx.update.ForkUpdate.label} ${release.version} 可以更新",
             subtitle = subtitle,
             status = "新版本",
             statusTone = SettingsStatusTone.OK,
@@ -308,7 +309,7 @@ internal fun ReleaseNotesHomeNotice(onOpen: () -> Unit, onDismiss: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 SettingsItem(
                     icon = Icons.TwoTone.NewReleases,
-                    title = "已更新到 CyIME ${BuildConfig.VERSION_NAME}",
+                    title = "已更新到 ${com.kingzcheung.xime.clipboardx.update.ForkUpdate.label} ${AppUpdater.currentVersionName}",
                     subtitle = "查看本次更新内容",
                     onClick = onOpen,
                     searchKey = "已更新提示",

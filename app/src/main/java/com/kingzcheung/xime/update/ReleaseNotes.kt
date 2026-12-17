@@ -70,6 +70,8 @@ object ReleaseNotes {
     /** 设置首页的一次性提示；老人版没有版本更新这一组，也不出。 */
     fun shouldPromptNow(context: Context): Boolean {
         if (!AppUpdater.supported) return false
+        // ClipboardX-IME fork: the bundled notes are upstream CyIME's; fork notes are shown from the GitHub release instead.
+        if (com.kingzcheung.xime.clipboardx.update.ForkUpdate.active) return false
         val current = BuildConfig.VERSION_NAME
         val seen = seenVersion(context)
         val fresh = isFreshInstall(context)
