@@ -8,7 +8,7 @@ on:
     inputs:
       clipboardx_tag: { description: 'ClipboardX release tag', default: 'v0.4.11' }
       ime_tag: { description: 'ClipboardX-IME release tag', default: 'v0.1.0' }
-      api_level: { description: 'Emulator API level', default: '33' }
+      api_level: { description: 'Emulator API level', default: '30' }
       runner: { description: 'x86 (KVM + ARM translation) or arm (ubuntu-24.04-arm)', default: 'x86' }
 
 permissions:

@@ -42,6 +42,7 @@ adb shell "setprop persist.sys.locale zh-Hans-CN; setprop ctl.restart zygote"; s
 log "locale: $(adb shell getprop persist.sys.locale | tr -d '\r')"
 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0
 adb shell input keyevent 82; adb shell svc power stayon true
+adb shell wm size 1080x2340; adb shell wm density 420
 adb logcat -c; adb logcat -v threadtime > $OUT/logcat-full.txt 2>&1 &
 LOGCAT_PID=$!
 
@@ -56,6 +57,7 @@ if grep -q "$PERM: granted=true" $OUT/dumpsys-ime.txt; then log "STEP1 PASS: IME
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS 2>/dev/null
 
 # ---- Step 2: default IME, launch ClipboardX ----
+STOCK_IME=$(adb shell settings get secure default_input_method | tr -d '\r'); log "stock IME: $STOCK_IME"
 log "== STEP 2 ime enable/set"
 adb shell ime enable $IME_ID | tee -a $OUT/summary.txt
 adb shell ime set $IME_ID | tee -a $OUT/summary.txt
@@ -66,88 +68,106 @@ adb shell pidof $APP >/dev/null && log "STEP2: ClipboardX running" || log "STEP2
 
 # ---- Step 3: open a text field, show keyboard ----
 log "== STEP 3 keyboard"
-adb shell am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact -e name "ClipboardX emulator test 42" >/dev/null 2>&1; sleep 6
-shot 03a-contact-editor; dump 03a-contact-editor
-tap_text name-field "ClipboardX emulator test 42" || tap_text name-field2 "姓名" "Name" "名字"
+open_field() { # $1 name
+  adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact >/dev/null 2>&1; sleep 8
+  tap_text "$1" "名字" "姓名" "First name" "Name" || { sleep 5; tap_text "$1-retry" "名字" "姓名" "First name" "Name"; }
+}
+open_field field3
 sleep 8
 shot 03-keyboard-shown; dump 03-keyboard-shown
-adb shell dumpsys input_method | grep -E "mInputShown|mCurMethodId|mShowRequested|mInputShown" | tee -a $OUT/summary.txt
+adb shell dumpsys input_method | grep -E "mCurMethodId|mInputShown" | tee -a $OUT/summary.txt
 adb shell pidof $IME_PKG >/dev/null && log "IME process running (pid $(adb shell pidof $IME_PKG | tr -d '\r'))" || log "IME process NOT running"
+python3 - "$OUT/03-keyboard-shown.xml" <<'PY2' > $OUT/ime-nodes-03.txt
+import sys, xml.etree.ElementTree as ET
+try:
+    for n in ET.parse(sys.argv[1]).getroot().iter('node'):
+        if 'clipboardx.ime' in (n.get('package') or ''): print(repr(n.get('text')), repr(n.get('content-desc')), n.get('class'), n.get('bounds'))
+except Exception as e: print(e)
+PY2
+log "IME a11y nodes: $(wc -l < $OUT/ime-nodes-03.txt)"
 sleep 10; shot 03b-keyboard-after-20s
 
 # ---- Step 4: ClipboardX settings → 多端同步 ----
 log "== STEP 4 ClipboardX settings sync"
+adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_BACK
 adb shell am start -n $APP/.MainActivity >/dev/null 2>&1; sleep 4
-shot 04a-clipboardx-home
-tap_text settings "设置" "Settings" && sleep 3
+shot 04a-clipboardx-home; dump 04a-home
+# The settings gear has no label: tap the right-most clickable node in the top bar.
+XY=$(python3 - "$OUT/04a-home.xml" <<'PY2'
+import sys, re, xml.etree.ElementTree as ET
+best=None
+for n in ET.parse(sys.argv[1]).getroot().iter('node'):
+    if n.get('clickable')!='true' or 'clipboardx.sync' not in (n.get('package') or ''): continue
+    x1,y1,x2,y2 = map(int, re.findall(r'\d+', n.get('bounds')))
+    if y1 < 300 and (best is None or x1 > best[0] or (x1 == best[0] and y1 < best[1])): best=(x1,y1,x2,y2)
+if best: print((best[0]+best[2])//2, (best[1]+best[3])//2)
+PY2
+)
+log "gear at $XY"; [ -n "$XY" ] && adb shell input tap $XY; sleep 3
 shot 04b-settings
 tap_text sync "多端同步" "Sync" && sleep 3
 shot 04c-sync
-for i in 1 2 3 4 5 6; do
-  if ui_has sync "输入法桥接" "Keyboard bridge"; then break; fi
-  adb shell input swipe 540 1700 540 600 300; sleep 1
+for i in 1 2 3 4 5 6 7 8; do
+  if ui_has sync$i "输入法桥接" "Keyboard bridge"; then break; fi
+  adb shell input swipe 540 1800 540 700 400; sleep 1
 done
 shot 04-sync-ime-status; dump 04-sync-ime-status
-python3 - "$OUT/04-sync-ime-status.xml" <<'PY' | tee -a $OUT/summary.txt
+python3 - "$OUT/04-sync-ime-status.xml" <<'PY2' | tee -a $OUT/summary.txt
 import sys, xml.etree.ElementTree as ET
 try:
     for n in ET.parse(sys.argv[1]).getroot().iter('node'):
         t = n.get('text') or ''
         if '输入法桥接' in t or 'Keyboard bridge' in t: print('STATUS LINE:', t)
 except Exception as e: print('no dump', e)
-PY
+PY2
 
 # ---- Step 5: copy text locally, check ClipboardX history and IME panel ----
 log "== STEP 5 clipboard"
-adb shell am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact -e name "CXCOPY 7781 from emulator" >/dev/null 2>&1; sleep 5
-tap_text copy-field "CXCOPY 7781" ; sleep 4
-adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A 2>>$OUT/summary.txt; sleep 1
-adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_C 2>>$OUT/summary.txt; sleep 2
-shot 05a-after-ctrl-c
-COPIED=0
-adb shell dumpsys clipboard > $OUT/dumpsys-clipboard.txt 2>&1
-if ! grep -aq "CXCOPY" $OUT/dumpsys-clipboard.txt; then
-  # Fallback: long press the field and use the selection toolbar.
-  dump 05-field; 
-  XY=$(python3 - "$OUT/05-field.xml" <<'PY'
+adb shell input keyevent KEYCODE_HOME
+# Type the text with the stock keyboard (Rime would compose letters), then switch back to ClipboardX 输入法 and copy.
+adb shell ime set "$STOCK_IME" | tee -a $OUT/summary.txt
+open_field field5; sleep 3
+adb shell input text "CXCOPY7781emu"; sleep 2
+adb shell ime set $IME_ID | tee -a $OUT/summary.txt; sleep 4
+shot 05a-typed
+dump 05-field
+XY=$(python3 - "$OUT/05-field.xml" <<'PY2'
 import sys, re, xml.etree.ElementTree as ET
 for n in ET.parse(sys.argv[1]).getroot().iter('node'):
     if 'CXCOPY' in (n.get('text') or ''):
         x1,y1,x2,y2 = map(int, re.findall(r'\d+', n.get('bounds'))); print((x1+x2)//2, (y1+y2)//2); break
-PY
+PY2
 )
-  [ -n "$XY" ] && adb shell input swipe $XY $XY 1200; sleep 2
+log "field with text at: $XY"
+COPY_TIME=$(adb shell date +%s | tr -d '\r')
+adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A >/dev/null 2>&1 && adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_C >/dev/null 2>&1 && log "sent ctrl+a ctrl+c"
+sleep 2
+if [ -n "$XY" ]; then
+  adb shell input swipe $XY $XY 1500; sleep 2
   shot 05b-longpress
-  tap_text selectall "全选" "Select all"; sleep 1
+  tap_text selectall "全选" "Select all"; sleep 2
   tap_text copy "复制" "Copy"; sleep 2
-  shot 05c-after-copy
 fi
-adb shell dumpsys clipboard > $OUT/dumpsys-clipboard.txt 2>&1
-sleep 5
-# The DB is the ground truth for ClipboardX's history (root on google_apis images).
-adb shell "ls /data/data/$APP/databases/" | tee -a $OUT/summary.txt
-for db in $(adb shell "ls /data/data/$APP/databases/ | grep -v -e '-wal' -e '-shm' -e journal" | tr -d '\r'); do
-  adb shell "sqlite3 /data/data/$APP/databases/$db '.tables'" 2>&1 | tee -a $OUT/summary.txt
-  adb shell "sqlite3 /data/data/$APP/databases/$db \"select * from sqlite_master where type='table'\"" > $OUT/db-schema-$db.txt 2>&1
-  adb shell "sqlite3 /data/data/$APP/databases/$db \"select id, kind, source_app_id, source_app_name, substr(preview_text,1,60), updated_at from clip_items order by updated_at desc limit 10\"" 2>&1 | tee -a $OUT/summary.txt
-done
-adb shell am start -n $APP/.MainActivity >/dev/null 2>&1; sleep 2
-adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_BACK; sleep 1
+shot 05c-after-copy
+sleep 6
+DB=/data/data/$APP/databases/clipboardx.db
+adb shell "sqlite3 $DB \"select id, kind, source_app_id, source_app_name, substr(preview_text,1,60), updated_at from clip_items order by updated_at desc limit 10\"" 2>&1 | tee $OUT/db-clip_items.txt | tee -a $OUT/summary.txt
+grep -q CXCOPY $OUT/db-clip_items.txt && log "STEP5 DB: CXCOPY row present in ClipboardX history" || log "STEP5 DB: no CXCOPY row"
+adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_BACK
 adb shell am start -n $APP/.MainActivity >/dev/null 2>&1; sleep 4
 shot 05d-clipboardx-history; dump 05d-clipboardx-history
-grep -q "CXCOPY" $OUT/05d-clipboardx-history.xml && log "STEP5 history: CXCOPY visible in ClipboardX" || log "STEP5 history: CXCOPY NOT visible in ClipboardX UI"
-# IME clipboard panel: open the keyboard again and look for a clipboard key.
-adb shell am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact >/dev/null 2>&1; sleep 5
-tap_text field3 "姓名" "Name" "名字"; sleep 5
+grep -q "CXCOPY" $OUT/05d-clipboardx-history.xml && log "STEP5 history UI: CXCOPY visible in ClipboardX" || log "STEP5 history UI: CXCOPY NOT visible"
+# IME clipboard panel
+open_field field5e; sleep 6
 shot 05e-keyboard-again; dump 05e-keyboard-again
-tap_text clipkey "剪贴板" "Clipboard" "clipboard" && sleep 3
+tap_text clipkey "剪贴板" "剪切板" "Clipboard" "clipboard" && sleep 3
 shot 05f-ime-clipboard-panel; dump 05f-ime-clipboard-panel
-grep -q "ClipboardX" $OUT/05f-ime-clipboard-panel.xml && log "STEP5 IME panel: 'ClipboardX' text present" || log "STEP5 IME panel: 'ClipboardX' text not in UI dump (keyboard view may not expose a11y nodes; see screenshot)"
+grep -q "ClipboardX" $OUT/05f-ime-clipboard-panel.xml && log "STEP5 IME panel: 'ClipboardX' text present" || log "STEP5 IME panel: 'ClipboardX' not in UI dump (see screenshot)"
 
 # ---- Step 6: logs ----
 log "== STEP 6 logs"
 sleep 2; kill $LOGCAT_PID 2>/dev/null
-grep -aE "FATAL EXCEPTION|UnsatisfiedLinkError|AndroidRuntime|ClipboardXBridge|ImeBridge|libc.*Fatal|DEBUG +: |native_bridge|NativeBridge|$APP|$IME_PKG" $OUT/logcat-full.txt > $OUT/logcat-filtered.txt
+grep -aE "FATAL EXCEPTION|UnsatisfiedLinkError|ndk_translation|houdini|AndroidRuntime|ClipboardXBridge|ImeBridge|libc.*Fatal|DEBUG +: |native_bridge|NativeBridge|$APP|$IME_PKG" $OUT/logcat-full.txt > $OUT/logcat-filtered.txt
 APP_PID=$(adb shell pidof $APP | tr -d '\r'); IME_PID=$(adb shell pidof $IME_PKG | tr -d '\r')
 log "pids app=$APP_PID ime=$IME_PID"
 grep -aE "FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal" $OUT/logcat-full.txt | tee -a $OUT/summary.txt || log "no FATAL/UnsatisfiedLinkError/Fatal signal in logcat"
