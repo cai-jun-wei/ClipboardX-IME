@@ -231,6 +231,8 @@ object PerformanceProfile {
 
     /** 只关不开：和各自设置页写同样的值（[PerformanceCosts.set]）。新装时除按键浮标外这几项本来就关着（按键浮标见 [writeFirstRunAuto]）。 */
     private fun turnOff(context: Context, extras: Set<Extra>) {
+        // ClipboardX-IME fork: 键盘背景特效 is switched off wherever 键缝动效 is (medium and low presets).
+        if (Extra.KEY_GAP_LIGHT in extras) com.kingzcheung.xime.clipboardx.fx.BackdropFxStore.turnOff(SettingsPreferences.getPrefsPublic(context))
         val current = read(context)
         extras.filter { current.isOn(it) }.forEach { extra ->
             PerformanceCosts.set(context, when (extra) {

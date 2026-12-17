@@ -116,9 +116,11 @@ fun CommonSymbolKeyboardLayout(
 
     // 键缝动效的光层（默认关，关着时是 null）。
     val gapLight = rememberKeyGapLight()
+    val backdropFx = com.kingzcheung.xime.clipboardx.fx.rememberBackdropFx() // ClipboardX-IME fork: 键盘背景特效
 
     CompositionLocalProvider(LocalKeyCornerRadius provides keyCornerRadius, LocalLongPressMenuKeyboard provides longPressMenuKeyboard,
-        LocalKeyGapLight provides gapLight) {
+        LocalKeyGapLight provides gapLight,
+        com.kingzcheung.xime.clipboardx.fx.LocalBackdropFx provides backdropFx) { // ClipboardX-IME fork
     Box(
         modifier = bodyModifier
             .fillMaxWidth()
@@ -127,8 +129,10 @@ fun CommonSymbolKeyboardLayout(
                 keyboardBounds = coordinates.boundsInRoot()
                 liveKeyboardBounds.coordinates = coordinates
             }
-            .padding(bottom = if (isFloatingMode || isLandscape) 0.dp else 0.dp),
+            .padding(bottom = if (isFloatingMode || isLandscape) 0.dp else 0.dp)
+            .then(com.kingzcheung.xime.clipboardx.fx.backdropFxTouches(backdropFx)), // ClipboardX-IME fork
     ) {
+        com.kingzcheung.xime.clipboardx.fx.BackdropFxLayer(backdropFx, Modifier.matchParentSize()) // ClipboardX-IME fork: under everything
         // 键缝动效的光层：最先画 = 在所有键帽底下，只从键缝里露出来。
         KeyGapLightLayer(gapLight, Modifier.matchParentSize())
         KeyboardSwipeBubbleOverlay(swipeBubble, bubbleBackgroundColor, keyTextColor, specialKeyTextColor, keyboardBounds.width)

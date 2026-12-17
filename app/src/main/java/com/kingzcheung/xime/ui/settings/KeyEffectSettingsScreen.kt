@@ -257,6 +257,7 @@ fun KeyEffectSettingsContent(
                     viewModel::setGapLightEnabled, viewModel::setGapLight,
                 )
             }
+            item { com.kingzcheung.xime.clipboardx.fx.BackdropFxSettings() } // ClipboardX-IME fork: 键盘背景特效
         }
     }
 }

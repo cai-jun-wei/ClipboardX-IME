@@ -2,7 +2,7 @@ name: ClipboardX-IME build
 
 # Fork-only workflow (upstream CyIME workflows are disabled in this repository).
 # Builds the arm64-v8a release APK, signs it with the key shared with the ClipboardX app,
-# runs the ClipboardX bridge unit tests, and publishes a GitHub release for v* tags.
+# runs the ClipboardX bridge and keyboard-effect unit tests, and publishes a GitHub release for v* tags.
 
 on:
   push:
@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # The fork's own version; versionCode follows upstream's so weekly merges keep increasing it.
-  CX_VERSION: '0.1.0'
+  CX_VERSION: '0.2.0'
 
 jobs:
   build:
@@ -94,7 +94,7 @@ jobs:
           echo "versionCode=$UPSTREAM_VC versionName=$VN"
 
       - name: ClipboardX bridge unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests 'com.kingzcheung.xime.clipboardx.*' --tests 'com.kingzcheung.xime.clipboard.ClipboardGroupsTest' --tests 'com.kingzcheung.xime.clipboard.ClipboardCategorySwipeTest' --tests 'com.kingzcheung.xime.clipboard.ClipboardBoardTest' --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests 'com.kingzcheung.xime.clipboardx.*' --tests 'com.kingzcheung.xime.clipboardx.fx.*' --tests 'com.kingzcheung.xime.clipboard.ClipboardGroupsTest' --tests 'com.kingzcheung.xime.clipboard.ClipboardCategorySwipeTest' --tests 'com.kingzcheung.xime.clipboard.ClipboardBoardTest' --no-daemon
 
       - name: Build release APK (arm64-v8a)
         run: |
