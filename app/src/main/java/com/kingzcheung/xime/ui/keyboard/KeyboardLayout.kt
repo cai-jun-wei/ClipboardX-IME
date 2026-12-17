@@ -680,10 +680,8 @@ fun KeyboardLayout(
     KeyGapLightMode(gapLight, isAsciiMode to uiState.currentSchemaId)
     // 换了一块新键盘、收起符号页时，从刚才点的切换键扩开（用户 11-22，见 KeyGapLightHandoff）。
     KeyGapLightUncover(gapLight)
-    val backdropFx = com.kingzcheung.xime.clipboardx.fx.rememberBackdropFx() // ClipboardX-IME fork: 键盘背景特效
 
     CompositionLocalProvider(
-        com.kingzcheung.xime.clipboardx.fx.LocalBackdropFx provides backdropFx, // ClipboardX-IME fork
         LocalKeyGapLight provides gapLight,
         LocalFourteenKeyLayout provides fourteenKey,
         LocalLongVowelOnL provides (longVowelKey == JapaneseLongVowelKey.L_KEY),
@@ -717,10 +715,8 @@ fun KeyboardLayout(
             .glideTyping(glideEnabled, geometry, { shiftSlideTargets.keyboardBounds.topLeft }, glideTrail, onGlideTrace, onGlideProgress,
                 onEnd = { glidePreview.stop(); callbacks.onGlidePreviewEnd?.invoke() })
             .keyboardHandwriting(keyboardInk, geometry, { shiftSlideTargets.keyboardBounds.topLeft })
-            .then(com.kingzcheung.xime.clipboardx.fx.backdropFxTouches(backdropFx)) // ClipboardX-IME fork
 
     ) {
-        com.kingzcheung.xime.clipboardx.fx.BackdropFxLayer(backdropFx, Modifier.matchParentSize()) // ClipboardX-IME fork: under everything
         // 最先画 = 在所有键帽底下，只从键缝里露出来。
         KeyGapLightLayer(gapLight, Modifier.matchParentSize())
         KeyboardSwipeBubbleOverlay(swipeBubble, bubbleBgColor, keyTextColor, specialKeyTextColor, keyboardBounds.width)

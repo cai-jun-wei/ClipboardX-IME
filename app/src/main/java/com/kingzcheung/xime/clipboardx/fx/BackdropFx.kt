@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -32,22 +33,26 @@ import androidx.compose.ui.platform.LocalDensity
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.theme.LocalKeyboardPalette
 
-// ClipboardX-IME fork: 键盘背景特效 wiring. Upstream files only get three marked one-liners per keyboard
-// layout (remember + provide, the layer, the touch watcher) and one line in keyGlow for the keycaps.
+// ClipboardX-IME fork: 键盘背景特效 wiring. Since 0.2.3 the effect is hosted once, on the keyboard card
+// in KeyboardView (the box that holds the candidate bar, every keyboard layout, panels and the bottom row):
+// marked one-liners there (remember + provide, the layer, the touch watcher) and one line in keyGlow
+// for the keycaps. Before 0.2.3 each keyboard layout hosted its own, under its key grid only.
 
 /** SharedPreferences side of [BackdropFxPreferences]. */
 object BackdropFxStore {
     fun read(prefs: SharedPreferences): BackdropFxConfig = BackdropFxPreferences.parse(
         prefs.getString(BackdropFxPreferences.STYLE, null),
         prefs.getString(BackdropFxPreferences.PALETTE, null),
-        if (prefs.contains(BackdropFxPreferences.ON_CAPS)) prefs.getBoolean(BackdropFxPreferences.ON_CAPS, true) else null,
+        prefs.getString(BackdropFxPreferences.INTENSITY, null),
+        if (prefs.contains(BackdropFxPreferences.LEGACY_ON_CAPS))
+            prefs.getBoolean(BackdropFxPreferences.LEGACY_ON_CAPS, true) else null,
     )
 
     fun save(prefs: SharedPreferences, config: BackdropFxConfig) {
         prefs.edit()
             .putString(BackdropFxPreferences.STYLE, config.style.id)
             .putString(BackdropFxPreferences.PALETTE, config.palette.id)
-            .putBoolean(BackdropFxPreferences.ON_CAPS, config.onCaps)
+            .putString(BackdropFxPreferences.INTENSITY, config.intensity.id)
             .apply()
     }
 
@@ -86,6 +91,8 @@ internal class BackdropFxField {
     var palette: IntArray = BackdropFxPalettes.AURORA
     /** System animations off or battery saver on: no effects. */
     var motionAllowed = true
+    /** The theme's letter keys are dark: keycap tint × [BackdropFxIntensity.DARK_CAP]. */
+    var darkKeys = false
 
     var layer: LayoutCoordinates? = null
     var layerWidth = 0f
@@ -111,26 +118,26 @@ internal class BackdropFxField {
     }
 
     fun drawLayer(scope: androidx.compose.ui.graphics.drawscope.DrawScope) {
+        val i = config.intensity
         renderer.draw(scope, engine, frameNanos, palette, unit, 0f, 0f,
-            scope.size.width, scope.size.height, alpha = 1f, cap = false)
+            scope.size.width, scope.size.height, alpha = i.layer * i.boost, cap = false)
     }
 
+    /**
+     * The effect on one keycap, over its fill and under its label. Since 0.2.3 every key is tinted (the
+     * effect covers the whole keyboard), at the intensity's cap alpha: opaque white keys turn clearly
+     * coloured while dark labels stay readable on top.
+     */
     fun drawCap(scope: androidx.compose.ui.graphics.drawscope.DrawScope, cap: LayoutCoordinates?) {
         val frame = frameNanos // subscribe even when idle, so the next tap redraws this key
-        if (!config.onCaps || engine.isIdle) return
+        if (engine.isIdle) return
         val layer = layer ?: return
         if (cap == null || !cap.isAttached || !layer.isAttached) return
         val offset = layer.localPositionOf(cap, Offset.Zero)
+        val i = config.intensity
+        val capAlpha = i.cap * i.boost * (if (darkKeys) BackdropFxIntensity.DARK_CAP else 1f)
         renderer.draw(scope, engine, frame, palette, unit, offset.x, offset.y,
-            layerWidth, layerHeight, alpha = CAP_ALPHA, cap = true)
-    }
-
-    private companion object {
-        /**
-         * Keycaps get a light wash, like light through frosted keys; the full colour shows in the gaps.
-         * 0.36 (was 0.5 in 0.2.0) keeps the keys and labels clean.
-         */
-        const val CAP_ALPHA = 0.36f
+            layerWidth, layerHeight, alpha = capAlpha, cap = true)
     }
 }
 
@@ -142,13 +149,16 @@ internal fun rememberBackdropFx(): BackdropFxField? {
     val config = rememberBackdropFxConfig()
     if (!config.enabled) return null
     val field = remember { BackdropFxField() }
-    val accent = (LocalKeyboardPalette.current?.accent ?: MaterialTheme.colorScheme.primary).toArgb()
+    val keyboardPalette = LocalKeyboardPalette.current
+    val accent = (keyboardPalette?.accent ?: MaterialTheme.colorScheme.primary).toArgb()
+    val darkKeys = (keyboardPalette?.key ?: MaterialTheme.colorScheme.surface).luminance() < 0.45f
     val motion = com.kingzcheung.xime.ui.theme.rememberSystemAllowsBackgroundMotion(listen = true)
     val unit = with(LocalDensity.current) { UNIT_DP * density }
     SideEffect {
         field.config = config
         field.palette = BackdropFxPalettes.resolve(config.palette, accent)
         field.motionAllowed = motion
+        field.darkKeys = darkKeys
         field.unit = unit
         if (!motion) field.engine.clear()
     }
@@ -158,8 +168,9 @@ internal fun rememberBackdropFx(): BackdropFxField? {
 private const val UNIT_DP = 80f
 
 /**
- * The effect layer. Put it first in the keyboard's root Box (drawn first = under every key), the size
- * of the key area. It has its own graphics layer, so a frame only redraws this layer.
+ * The effect layer. Put it first in the keyboard card's Box (drawn first = above the card background,
+ * under the candidate bar, every key and panel), the size of the whole card. It has its own graphics
+ * layer, so a frame only redraws this layer; the card's own rounded clip clips it.
  */
 @Composable
 internal fun BackdropFxLayer(field: BackdropFxField?, modifier: Modifier = Modifier) {
@@ -181,11 +192,12 @@ internal fun BackdropFxLayer(field: BackdropFxField?, modifier: Modifier = Modif
 }
 
 /**
- * Watches (never consumes) touches on the keyboard root Box and starts an effect at each finger that
- * goes down. Add it last in that Box's modifier chain so its coordinates match [BackdropFxLayer].
+ * Watches (never consumes) touches on the keyboard card Box and starts an effect at each finger that
+ * goes down, anywhere on the card (keys, candidate bar, bottom row). Add it last in that Box's modifier
+ * chain so its coordinates match [BackdropFxLayer]. [enabled] false (handwriting) watches nothing.
  */
-internal fun backdropFxTouches(field: BackdropFxField?): Modifier {
-    if (field == null) return Modifier
+internal fun backdropFxTouches(field: BackdropFxField?, enabled: Boolean = true): Modifier {
+    if (field == null || !enabled) return Modifier
     return Modifier.pointerInput(field) {
         awaitPointerEventScope {
             while (true) {
@@ -202,12 +214,11 @@ internal fun backdropFxTouches(field: BackdropFxField?): Modifier {
 
 /**
  * On a keycap, after its fill and clip and before its label: shows the effect on the cap itself.
- * Empty when there is no field (setting off) or the keycap option is off.
+ * Empty when there is no field (setting off).
  */
 @Composable
 internal fun backdropFxCap(): Modifier {
     val field = LocalBackdropFx.current ?: return Modifier
-    if (!field.config.onCaps) return Modifier
     val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
     return Modifier
         .onGloballyPositioned { holder[0] = it }

@@ -9,6 +9,10 @@ import kotlin.math.pow
 // when you tap. This file is pure Kotlin (no Android or Compose types) so the lifecycle, the cap on
 // simultaneous effects, preference parsing, palettes and the light profiles are unit-tested on the JVM.
 //
+// v0.2.3: every tap spreads over the WHOLE keyboard (candidate bar, keys, bottom row, to the farthest
+// corner), like Samsung's whole-keyboard colour wash, and tints the keycaps themselves at a strength the
+// user picks (柔和 / 标准 / 强烈), so it shows on opaque white keys too.
+//
 // v0.2.2 look: soft glowing light instead of hard discs and rings. Every element is a radial gradient
 // with a smooth falloff (no hard edge), a quick fade-in and a long soft fade-out, a restrained number of
 // elements and curated gradient palettes. The watercolour cloud (lobe offsets and sizes), the 78-80 dp
@@ -20,9 +24,9 @@ import kotlin.math.pow
 /** Which effect plays behind the keys. [id] is what is stored in preferences. */
 enum class BackdropFxStyle(val id: String, val title: String, val subtitle: String, val durationMs: Int) {
     OFF("off", "关闭", "点按时键盘背景不变。", 0),
-    PAINT("paint", "颜料迸溅", "柔光颜料从手指处晕开，几滴色点轻轻溅出再淡去。", 820),
-    RGB("rgb", "RGB 光流", "一圈渐变柔光从手指处扫过整块键盘，像键盘背光。", 950),
-    RIPPLE("ripple", "水波纹", "两圈柔和的光波从手指处荡开。", 900);
+    PAINT("paint", "颜料迸溅", "一团多色柔光颜料从手指处晕开，铺满整块键盘，色点溅到各处再淡去。", 1200),
+    RGB("rgb", "RGB 光流", "一道渐变彩光从手指处扫到键盘最远的角，扫过的按键都被染上颜色。", 1150),
+    RIPPLE("ripple", "水波纹", "三圈柔和的光波从手指处荡开，一直漫到键盘边缘。", 1250);
 
     val enabled: Boolean get() = this != OFF
 
@@ -47,11 +51,30 @@ enum class BackdropFxPalette(val id: String, val title: String, val subtitle: St
     }
 }
 
+/**
+ * How strongly the effect shows. [layer] is the alpha of the layer under the keys and the candidate bar,
+ * [cap] the peak alpha of the tint drawn on each keycap (over its fill, under its label) on light keys;
+ * dark keys get [cap] × [DARK_CAP] so white labels stay readable. [boost] scales every element's alpha.
+ */
+enum class BackdropFxIntensity(val id: String, val title: String, val subtitle: String,
+    val layer: Float, val cap: Float, val boost: Float) {
+    SOFT("soft", "柔和", "淡淡一层光，按键几乎保持原色，更省电。", 0.70f, 0.42f, 1.0f),
+    STANDARD("standard", "标准", "整块键盘和每个按键都染上颜色，文字清楚。", 1.0f, 0.70f, 1.0f),
+    STRONG("strong", "强烈", "颜色最浓，白色按键也会被染得很明显。", 1.0f, 0.85f, 1.25f);
+
+    companion object {
+        val DEFAULT = STANDARD
+        /** Keycap tint on dark keys, relative to light keys. */
+        const val DARK_CAP = 0.7f
+        fun of(id: String?): BackdropFxIntensity? = entries.firstOrNull { it.id == id }
+    }
+}
+
 data class BackdropFxConfig(
     val style: BackdropFxStyle = BackdropFxStyle.OFF,
     val palette: BackdropFxPalette = BackdropFxPalette.DEFAULT,
-    /** Also show a light wash of the effect on the keycaps (under the labels), not only in the gaps. */
-    val onCaps: Boolean = true,
+    /** 0.2.3: replaces 0.2.2's on/off 「键帽上也显示」; keycaps are always tinted, at this strength. */
+    val intensity: BackdropFxIntensity = BackdropFxIntensity.DEFAULT,
 ) {
     val enabled: Boolean get() = style.enabled
 }
@@ -64,15 +87,19 @@ object BackdropFxPreferences {
      * every user the new default palette (极光) once.
      */
     const val PALETTE = "cx_backdrop_fx_palette_v2"
-    const val ON_CAPS = "cx_backdrop_fx_on_caps"
+    const val INTENSITY = "cx_backdrop_fx_intensity"
+    /** 0.2.0–0.2.2 「键帽上也显示」; only read to migrate: someone who turned it off starts on 柔和. */
+    const val LEGACY_ON_CAPS = "cx_backdrop_fx_on_caps"
 
-    val keys: Set<String> = setOf(STYLE, PALETTE, ON_CAPS)
+    val keys: Set<String> = setOf(STYLE, PALETTE, INTENSITY, LEGACY_ON_CAPS)
 
-    fun parse(style: String?, palette: String?, onCaps: Boolean?): BackdropFxConfig = BackdropFxConfig(
-        style = BackdropFxStyle.of(style),
-        palette = BackdropFxPalette.of(palette),
-        onCaps = onCaps ?: true,
-    )
+    fun parse(style: String?, palette: String?, intensity: String?, legacyOnCaps: Boolean? = null): BackdropFxConfig =
+        BackdropFxConfig(
+            style = BackdropFxStyle.of(style),
+            palette = BackdropFxPalette.of(palette),
+            intensity = BackdropFxIntensity.of(intensity)
+                ?: if (legacyOnCaps == false) BackdropFxIntensity.SOFT else BackdropFxIntensity.DEFAULT,
+        )
 }
 
 /** ARGB palettes. Every palette has exactly [SIZE] colours, ordered so neighbours blend well. */
@@ -223,6 +250,18 @@ class BackdropFxEngine(val capacity: Int = DEFAULT_CAPACITY) {
     fun colorStart(slot: Int): Int = colorStarts[slot]
     fun seed(slot: Int): Int = seeds[slot]
 
+    /**
+     * How many live effects started after the one in [slot]. Each tap covers the whole keyboard, so the
+     * renderer dims older ones (RANK_DIM^n) and the newest tap always reads clearly instead of turning
+     * into a muddy stack while typing fast.
+     */
+    fun newerCount(slot: Int): Int {
+        var n = 0
+        val mine = order[slot]
+        for (i in 0 until capacity) if (live[i] && order[i] > mine) n++
+        return n
+    }
+
     /** 0 at the first frame, 1 when finished. */
     fun progress(slot: Int, frameNanos: Long): Float {
         if (!live[slot] || starts[slot] == PENDING) return 0f
@@ -232,8 +271,11 @@ class BackdropFxEngine(val capacity: Int = DEFAULT_CAPACITY) {
     private fun durationNanos(slot: Int): Long = BackdropFxStyle.entries[styles[slot]].durationMs * 1_000_000L
 
     companion object {
-        /** Enough for fast two-thumb typing; more would only stack faded tails. */
-        const val DEFAULT_CAPACITY = 8
+        /**
+         * Enough for fast two-thumb typing. 6 since 0.2.3 (was 8): every effect now covers the whole
+         * keyboard and older ones are dimmed, so more would only stack faint washes and cost draw time.
+         */
+        const val DEFAULT_CAPACITY = 6
         private const val PENDING = Long.MIN_VALUE
 
         private fun mix(v: Long): Int {
@@ -261,6 +303,9 @@ object BackdropFxMath {
     fun easeOutCubic(t: Float): Float { val r = 1f - t.coerceIn(0f, 1f); return 1f - r * r * r }
     fun easeOutQuad(t: Float): Float { val r = 1f - t.coerceIn(0f, 1f); return 1f - r * r }
 
+    /** How far an effect at (x, y) has to spread to cover a w × h keyboard; at least [min]. */
+    fun reach(x: Float, y: Float, w: Float, h: Float, min: Float): Float = max(min, farthestCorner(x, y, w, h))
+
     /** Fully visible until [hold], then a smooth fade to 0 at t = 1. */
     fun fadeAfter(t: Float, hold: Float): Float {
         if (t <= hold) return 1f
@@ -284,6 +329,16 @@ object BackdropFxMath {
 
     /** Soft glow: full at the centre, smooth falloff, 0 with zero slope at the edge (x = 1). */
     fun glowProfile(x: Float): Float { val c = x.coerceIn(0f, 1f); return (1f - c * c).pow(1.6f) }
+
+    /**
+     * Whole-keyboard wash: flat-ish centre, then a long smoothstep falloff to 0 at the edge, so the
+     * big lobes of 颜料迸溅 blend into each other without any visible rim.
+     */
+    fun washProfile(x: Float): Float {
+        val c = x.coerceIn(0f, 1f)
+        val y = ((c - 0.28f) / 0.72f).coerceIn(0f, 1f)
+        return 1f - y * y * (3f - 2f * y)
+    }
 
     /** Paint droplet: solid core to 42 % of the radius, then a soft edge. */
     fun dropProfile(x: Float): Float {

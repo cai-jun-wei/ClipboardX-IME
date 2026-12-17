@@ -24,10 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -72,18 +70,14 @@ internal fun BackdropFxSettings() {
                 Text(config.palette.subtitle, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(value = config.onCaps, role = Role.Switch) { save(config.copy(onCaps = it)) },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("键帽上也显示", style = MaterialTheme.typography.bodyLarge)
-                        Text("在键帽上叠一层淡淡的光，像光透过磨砂按键；关掉后只在键缝和键盘底色上显示，更省电。",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = config.onCaps, onCheckedChange = null)
-                }
+                Text("强度", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(8.dp))
+                BackdropFxIntensityChips(config.intensity) { save(config.copy(intensity = it)) }
+                Spacer(Modifier.height(4.dp))
+                Text(config.intensity.subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
-                Text("点按下方按键预览。系统关闭动画或开启省电模式时不播放；性能预设选中配、低配会关掉它。",
+                Text("每次点按，颜色都会从手指处铺满整块键盘（候选栏、按键和底部一行）。点按下方按键预览。系统关闭动画或开启省电模式时不播放；性能预设选中配、低配会关掉它。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 BackdropFxPreview()
@@ -98,11 +92,18 @@ private fun BackdropFxPreview() {
     val field = rememberBackdropFx()
     CompositionLocalProvider(LocalBackdropFx provides field,
         LocalKeyCornerRadius provides KeysConfigHelper.getKeyboardKeyConfig().cornerRadius.dp) {
-        Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(12.dp))
+        Box(Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(backdropFxTouches(field))) {
             BackdropFxLayer(field, Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                // A candidate strip, so the preview shows the colour reaching the candidate bar too.
+                Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    listOf("以", "又", "戏", "邓", "双", "参", "能").forEach {
+                        Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
                 listOf(listOf("Q", "W", "E", "R", "T"), listOf("A", "S", "D", "F", "G")).forEach { row ->
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         row.forEach { label ->
@@ -111,6 +112,25 @@ private fun BackdropFxPreview() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 柔和 / 标准 / 强烈 as three equal segments; the chosen one is filled. */
+@Composable
+private fun BackdropFxIntensityChips(selected: BackdropFxIntensity, onSelect: (BackdropFxIntensity) -> Unit) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BackdropFxIntensity.entries.forEach { level ->
+            val isSelected = level == selected
+            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+                .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                .border(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(20.dp))
+                .selectable(isSelected, role = Role.RadioButton) { onSelect(level) },
+                contentAlignment = Alignment.Center) {
+                Text(level.title, style = MaterialTheme.typography.labelLarge,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
             }
         }
     }

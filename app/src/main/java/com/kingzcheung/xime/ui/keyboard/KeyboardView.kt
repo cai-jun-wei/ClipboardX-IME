@@ -507,7 +507,10 @@ fun KeyboardView(
     com.kingzcheung.xime.settings.KeysConfigHelper.cornerFullWidth = punctuationFull
     // 按住空格说话滑到右上角锁定：空格和键区右上角浮出的锁按钮共用这一份状态（SpaceVoiceLock）。
     val spaceVoiceLock = remember { SpaceVoiceLockState() }
+    // ClipboardX-IME fork: 键盘背景特效 on the whole keyboard card (candidate bar, every layout, bottom row).
+    val backdropFx = com.kingzcheung.xime.clipboardx.fx.rememberBackdropFx()
     CompositionLocalProvider(
+        com.kingzcheung.xime.clipboardx.fx.LocalBackdropFx provides backdropFx, // ClipboardX-IME fork
         LocalInlineQuickActionEditor provides inlineEditor,
         LocalSpaceVoiceLock provides spaceVoiceLock,
         LocalKeyGapLightVoice provides gapLightVoice,
@@ -768,11 +771,13 @@ fun KeyboardView(
                 candidateBarScaleState.floatValue = candidateBarScale(size.width / resizeControlDensity.density,
                     candidateBarScalePanelHeightDp(size.height / resizeControlDensity.density, renderedBottomPaddingDp + state.bottomRowDp, toolPanelAboveDp))
             }
-        }) {
+        }.then(com.kingzcheung.xime.clipboardx.fx.backdropFxTouches(backdropFx, enabled = !state.isHandwritingMode))) { // ClipboardX-IME fork
         if (backgroundMotion != null && backgroundImageSlot != null) {
             KeyboardBackgroundMotionLayer(backgroundImageSlot, backgroundMotion, splitKeyboardGap,
                 glass = inputPreferences.frostedGlass.enabled, bleedPx = bleedPx)
         }
+        // ClipboardX-IME fork: 键盘背景特效, above the card background, under the candidate bar and keys.
+        com.kingzcheung.xime.clipboardx.fx.BackdropFxLayer(backdropFx, Modifier.matchParentSize())
         // 长按候选删除自造词：确认覆盖层状态（键盘视图内渲染，不弹独立
         // 窗口——焦点型弹窗会抢焦点导致 IME 被系统收起）
         // 长按删除待确认项：词文本 + 确认后执行（候选栏/展开页共用同一确认覆盖层）
