@@ -129,7 +129,7 @@ adb shell "ls /data/data/$APP/databases/" | tee -a $OUT/summary.txt
 for db in $(adb shell "ls /data/data/$APP/databases/ | grep -v -e '-wal' -e '-shm' -e journal" | tr -d '\r'); do
   adb shell "sqlite3 /data/data/$APP/databases/$db '.tables'" 2>&1 | tee -a $OUT/summary.txt
   adb shell "sqlite3 /data/data/$APP/databases/$db \"select * from sqlite_master where type='table'\"" > $OUT/db-schema-$db.txt 2>&1
-  adb shell "sqlite3 /data/data/$APP/databases/$db \"select id, source_app_id, substr(preview,1,60), updated_at from clips order by updated_at desc limit 10\"" 2>&1 | tee -a $OUT/summary.txt
+  adb shell "sqlite3 /data/data/$APP/databases/$db \"select id, kind, source_app_id, source_app_name, substr(preview_text,1,60), updated_at from clip_items order by updated_at desc limit 10\"" 2>&1 | tee -a $OUT/summary.txt
 done
 adb shell am start -n $APP/.MainActivity >/dev/null 2>&1; sleep 2
 adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_BACK; sleep 1
